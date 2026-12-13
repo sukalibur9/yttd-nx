@@ -472,7 +472,7 @@ try {
 
 // Loader build number: bump on every NRO upload, printed at boot so any
 // debug.log identifies exactly which build produced it.
-const LOADER_BUILD = 66;
+const LOADER_BUILD = 70;
 // --- file debug log: sdmc:/switch/yourturntodie/debug.log --------------------
 // Only created when debug=1 in config.txt (see above).
 const DEBUG_LOG = 'sdmc:/switch/yourturntodie/debug.log';
@@ -2127,6 +2127,18 @@ async function boot() {
               const itp = gm ? gm._interpreter : null;
               if (itp) {
                 extra += ' itp:run=' + itp.isRunning() + ',idx=' + itp._index + ',wait=' + itp._waitMode + '/' + itp._waitCount + ',evt=' + itp._eventId;
+                // Child interpreter chain (build 67 diag): a soft-lock at
+                // idx=102/waitMode='' with a busy message (2026-12-06 freeze)
+                // pointed at a child interpreter stuck on its message; the
+                // parent STATUS alone could not show it. Walk the chain.
+                try {
+                  let ch = itp._childInterpreter, depth = 0, chain = '';
+                  while (ch && depth < 6) {
+                    chain += ' [c' + depth + ' idx=' + ch._index + ',wait=' + ch._waitMode + '/' + ch._waitCount + ',evt=' + ch._eventId + ']';
+                    ch = ch._childInterpreter; depth++;
+                  }
+                  if (chain) extra += ' child:' + chain;
+                } catch (x) {}
               }
               const msg = globalThis.$gameMessage;
               if (msg) {
@@ -2144,6 +2156,18 @@ async function boot() {
                 const mw = sm._scene._messageWindow;
                 const cw = mw._choiceWindow;
                 extra += ' msgwin:active-sub=' + (cw ? ('choice(active=' + cw.active + ',idx=' + (typeof cw.index === 'function' ? cw.index() : cw.index) + ')') : 'none');
+                // Message-window internals (build 67 diag): pinpoints why a
+                // busy message never dismisses (pause never set, a stuck
+                // _waitCount, an unready face bitmap blocking updateLoading,
+                // or the backlog busy flag).
+                try {
+                  const ts = mw._textState;
+                  const fb = mw._faceBitmap;
+                  extra += ' mw:pause=' + mw.pause + ',wait=' + mw._waitCount +
+                    ',ts=' + (ts ? ts.index : 'null') +
+                    ',face=' + (fb ? (fb.isReady() ? 'ready' : 'loading') : 'none') +
+                    ',blBusy=' + (globalThis.oBackLog ? !!globalThis.oBackLog._BackLogBusy : '?');
+                } catch (x) {}
               }
             } catch (x) {}
             // Periodic forced GC: native canvas surfaces are freed only
